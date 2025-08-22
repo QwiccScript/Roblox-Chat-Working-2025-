@@ -1,0 +1,175 @@
+local Players = game:GetService("Players")
+local ReplicatedStorage = game:GetService("ReplicatedStorage")
+local TextChatService = game:GetService("TextChatService")
+local StarterGui = game:GetService("StarterGui")
+local UIS = game:GetService("UserInputService")
+
+local player = Players.LocalPlayer
+local PlayerGui = player:WaitForChild("PlayerGui")
+
+local screenGui = Instance.new("ScreenGui")
+screenGui.Name = "TMChatGui"
+screenGui.IgnoreGuiInset = true
+screenGui.ResetOnSpawn = false
+screenGui.Parent = PlayerGui
+
+local frame = Instance.new("Frame")
+frame.AnchorPoint = Vector2.new(0.5, 0.5)
+frame.Size = UDim2.new(0, 360, 0, 160)
+frame.Position = UDim2.new(0.5, 0, 0.75, 0)
+frame.BackgroundColor3 = Color3.fromRGB(40,40,40)
+frame.Parent = screenGui
+frame.Active = true
+frame.Draggable = true
+
+local title = Instance.new("TextLabel")
+title.BackgroundTransparency = 1
+title.Size = UDim2.new(1, -20, 0, 26)
+title.Position = UDim2.new(0, 10, 0, 10)
+title.Text = "Chat Bypasser (Made by Qwicc)"
+title.TextScaled = true
+title.TextColor3 = Color3.new(1,1,1)
+title.Font = Enum.Font.GothamBold
+title.Parent = frame
+
+local textBox = Instance.new("TextBox")
+textBox.Size = UDim2.new(1, -20, 0, 44)
+textBox.Position = UDim2.new(0, 10, 0, 46)
+textBox.PlaceholderText = "Send your message.."
+textBox.Text = ""
+textBox.TextScaled = true
+textBox.TextColor3 = Color3.new(1,1,1)
+textBox.BackgroundColor3 = Color3.fromRGB(70,70,70)
+textBox.ClearTextOnFocus = false
+textBox.Parent = frame
+
+local sendBtn = Instance.new("TextButton")
+sendBtn.Size = UDim2.new(0.5, -15, 0, 40)
+sendBtn.Position = UDim2.new(0, 10, 1, -50)
+sendBtn.Text = "Send"
+sendBtn.TextScaled = true
+sendBtn.BackgroundColor3 = Color3.fromRGB(95,95,95)
+sendBtn.TextColor3 = Color3.new(1,1,1)
+sendBtn.Parent = frame
+
+local status = Instance.new("TextLabel")
+status.BackgroundTransparency = 1
+status.Size = UDim2.new(0.5, -15, 0, 40)
+status.Position = UDim2.new(0.5, 5, 1, -50)
+status.Text = ""
+status.TextScaled = true
+status.TextColor3 = Color3.fromRGB(200,200,200)
+status.Parent = frame
+
+for _, ui in ipairs({frame, textBox, sendBtn}) do
+	local u = Instance.new("UICorner")
+	u.CornerRadius = UDim.new(0, 10)
+	u.Parent = ui
+end
+
+local function addTM(msg: string): string
+	msg = (msg:match("^%s*(.-)%s*$") or msg)
+	if msg == "" then return "" end
+
+	local chars = {}
+	for c in msg:gmatch(".") do
+		table.insert(chars, c)
+	end
+	return table.concat(chars, " ™ ")
+end
+
+local function waitForAnyTextChannel(timeoutSec: number)
+	local t0 = os.clock()
+	local container = TextChatService:FindFirstChild("TextChannels")
+	if not container then
+		-- Wait for container if needed
+		local ok = pcall(function() container = TextChatService:WaitForChild("TextChannels", timeoutSec or 5) end)
+		if not ok then return nil end
+	end
+
+	if TextChatService.ChatInputBarConfiguration then
+		local target = TextChatService.ChatInputBarConfiguration.TargetTextChannel
+		if target then return target end
+	end
+
+	local general = container:FindFirstChild("RBXGeneral")
+	if general and general:IsA("TextChannel") then return general end
+
+	for _, ch in ipairs(container:GetChildren()) do
+		if ch:IsA("TextChannel") then return ch end
+	end
+
+	while os.clock() - t0 < (timeoutSec or 5) do
+		local got
+		local conn
+		conn = container.ChildAdded:Connect(function(child)
+			if child:IsA("TextChannel") then
+				got = child
+			end
+		end)
+		for _ = 1, 10 do
+			if got then break end
+			task.wait(0.1)
+		end
+		if conn then conn:Disconnect() end
+		if got then return got end
+	end
+	return nil
+end
+
+local function sendChat(finalMsg: string): (boolean, string)
+	local okNew, where = pcall(function()
+		local channel = waitForAnyTextChannel(5)
+		if channel then
+			channel:SendAsync(finalMsg)
+			return "textchat"
+		else
+			error("No TextChannel found")
+		end
+	end)
+	if okNew then return true, where end
+
+	-- Try legacy
+	local dcs = ReplicatedStorage:FindFirstChild("DefaultChatSystemChatEvents")
+	local say = dcs and dcs:FindFirstChild("SayMessageRequest")
+	if say then
+		say:FireServer(finalMsg, "All")
+		return true, "legacy"
+	end
+
+	pcall(function()
+		StarterGui:SetCore("ChatMakeSystemMessage", {
+			Text = "[TM] " .. finalMsg,
+			Color = Color3.fromRGB(200, 200, 200)
+		})
+	end)
+	return false, "none"
+end
+
+local function doSend()
+	local raw = textBox.Text or ""
+	local final = addTM(raw)
+	if final == "" then
+		status.Text = "Type something first"
+		return
+	end
+	local ok, method = sendChat(final)
+	if ok then
+		status.Text = (method == "textchat" and "Sent (TextChat)") or "Sent (Legacy)"
+		textBox.Text = ""
+	else
+		status.Text = "Chat disabled (system msg shown)"
+	end
+end
+
+sendBtn.MouseButton1Click:Connect(doSend)
+textBox.FocusLost:Connect(function(enterPressed)
+	if enterPressed then doSend() end
+end)
+
+UIS.InputBegan:Connect(function(input, gp)
+	if gp then return end
+	if input.KeyCode == Enum.KeyCode.G then
+		frame.Visible = not frame.Visible
+	end
+end)
